@@ -13,6 +13,8 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
     <!-- Adicionando o SVGLoader para ler ficheiros vetoriais -->
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/SVGLoader.js"></script>
+    <!-- Adicionando ImageTracer para converter PNG/JPG em Vetor automaticamente -->
+    <script src="https://cdn.jsdelivr.net/npm/imagetracerjs@1.2.6/imagetracer_v1.2.6.js"></script>
 
     <style>
         /* Fundo quadriculado para o canvas 2D parecer uma folha de projeto */
@@ -49,7 +51,8 @@
                     <option value="ready">Peças Prontas</option>
                     <option value="parametric">Medidas Paramétricas</option>
                     <option value="draw2d">Desenho Livre 2D</option>
-                    <option value="svg">Upload de SVG (Logos/Formas)</option>
+                    <option value="svg">Upload de SVG (Vetores)</option>
+                    <option value="image">Upload de Imagem (PNG/JPG)</option>
                 </select>
             </div>
 
@@ -134,6 +137,29 @@
                 </div>
             </div>
 
+            <!-- Painel 5: Upload Imagem (PNG/JPG) -->
+            <div id="panel-image" class="p-4 control-panel hidden flex-col items-center">
+                <p class="text-xs text-gray-400 mb-4 text-center">Faça upload de uma imagem <strong>PNG com fundo transparente</strong>. O sistema irá tentar detetar as bordas e convertê-la em 3D.</p>
+                
+                <label class="w-full flex flex-col items-center px-4 py-6 bg-gray-700 text-blue-400 rounded-lg shadow-lg tracking-wide uppercase border border-blue-500 cursor-pointer hover:bg-blue-600 hover:text-white transition ease-in-out duration-300 mb-4 relative">
+                    <div id="img-loading" class="absolute inset-0 bg-gray-800 bg-opacity-80 flex items-center justify-center rounded-lg hidden">
+                        <span class="text-white font-bold animate-pulse">A processar imagem...</span>
+                    </div>
+                    <svg class="w-8 h-8" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                        <path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>
+                    </svg>
+                    <span class="mt-2 text-sm leading-normal font-bold">Procurar PNG/JPG</span>
+                    <input type='file' id="img-upload" accept=".png, .jpg, .jpeg" class="hidden" />
+                </label>
+
+                <div class="w-full mb-4">
+                    <label class="flex justify-between text-sm mb-1">
+                        <span>Espessura da Peça</span> <span id="val-img-depth">2.0</span>
+                    </label>
+                    <input type="range" id="img-depth" min="0.5" max="10" step="0.5" value="2" class="w-full accent-blue-500">
+                </div>
+            </div>
+
         </aside>
 
         <!-- Área de Visualização 3D -->
@@ -149,7 +175,7 @@
         const ctx2d = canvas2d.getContext('2d');
         let points2D = [];
 
-        // --- VARIÁVEIS DO SVG ---
+        // --- VARIÁVEIS DO SVG E IMAGEM ---
         let currentSVGText = null;
 
         // --- INICIALIZAÇÃO ---
@@ -210,7 +236,8 @@
                 if(e.target.value === 'ready') generateReadyModel(document.getElementById('shapeSelect').value);
                 if(e.target.value === 'parametric') updateParametricModel();
                 if(e.target.value === 'draw2d' && points2D.length >= 3) generateFrom2D();
-                if(e.target.value === 'svg' && currentSVGText) generateFromSVG();
+                if(e.target.value === 'svg' && currentSVGText) generateFromSVG('svg-depth');
+                if(e.target.value === 'image' && currentSVGText) generateFromSVG('img-depth');
             });
 
             // Painel Ready
@@ -232,18 +259,47 @@
                 const file = e.target.files[0];
                 if (!file) return;
                 
-                // Ler o ficheiro SVG como texto
                 const reader = new FileReader();
                 reader.onload = function(event) {
                     currentSVGText = event.target.result;
-                    generateFromSVG();
+                    generateFromSVG('svg-depth');
                 };
                 reader.readAsText(file);
             });
 
             document.getElementById('svg-depth').addEventListener('input', (e) => {
                 document.getElementById('val-svg-depth').innerText = e.target.value;
-                if(currentSVGText) generateFromSVG();
+                if(currentSVGText) generateFromSVG('svg-depth');
+            });
+
+            // Painel Imagem (PNG/JPG)
+            document.getElementById('img-upload').addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const loadingIndicator = document.getElementById('img-loading');
+                loadingIndicator.classList.remove('hidden'); // Mostrar aviso de a carregar
+                
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    // Usar o ImageTracer para converter os pixels em vetores (SVG) automaticamente
+                    ImageTracer.imageToSVG(
+                        event.target.result,
+                        function(svgString) {
+                            currentSVGText = svgString;
+                            generateFromSVG('img-depth');
+                            loadingIndicator.classList.add('hidden'); // Esconder aviso
+                        },
+                        // Opções para simplificar os caminhos e detetar melhor o contraste
+                        { ltres: 1, qtres: 1, pathomit: 8, scale: 1 } 
+                    );
+                };
+                reader.readAsDataURL(file); // Ler imagem como Base64 Data URL
+            });
+
+            document.getElementById('img-depth').addEventListener('input', (e) => {
+                document.getElementById('val-img-depth').innerText = e.target.value;
+                if(currentSVGText) generateFromSVG('img-depth');
             });
 
             // Botão Exportar
@@ -388,8 +444,6 @@
             const y = parseFloat(document.getElementById('param-y').value);
             const z = parseFloat(document.getElementById('param-z').value);
             
-            // Caixa simples. Mas num sistema real, aqui poderiam entrar fórmulas complexas
-            // para gerar caixas com tampa, roscas, suportes VESA, etc.
             const geometry = new THREE.BoxGeometry(x, y, z);
             addMeshToScene(geometry);
         }
@@ -402,16 +456,12 @@
 
             const shape = new THREE.Shape();
             
-            // Calcular o centro geométrico do desenho para centralizar na origem 3D
             let cx = 0, cy = 0;
             points2D.forEach(p => { cx += p.x; cy += p.y; });
             cx /= points2D.length; cy /= points2D.length;
 
-            // Escala de conversão: pixels do canvas para unidades 3D
             const scale = 0.05; 
 
-            // O eixo Y no canvas 2D cresce para baixo, no 3D cresce para cima.
-            // Por isso invertemos o Y com um sinal negativo.
             shape.moveTo((points2D[0].x - cx) * scale, -(points2D[0].y - cy) * scale);
             for (let i = 1; i < points2D.length; i++) {
                 shape.lineTo((points2D[i].x - cx) * scale, -(points2D[i].y - cy) * scale);
@@ -427,20 +477,28 @@
                 bevelSegments: 2
             });
             
-            // A extrusão acontece no eixo Z, vamos centralizar a profundidade também
             geometry.translate(0, 0, -depth / 2);
             
             addMeshToScene(geometry);
         }
 
-        function generateFromSVG() {
+        // Modificámos a função para aceitar qual Input Slider de profundidade deve consultar
+        function generateFromSVG(depthInputId = 'svg-depth') {
             if (!currentSVGText) return;
 
             const loader = new THREE.SVGLoader();
-            const svgData = loader.parse(currentSVGText);
+            let svgData;
+            
+            try {
+                svgData = loader.parse(currentSVGText);
+            } catch (e) {
+                console.error("Erro a processar vetor", e);
+                return;
+            }
+            
             const group = new THREE.Group();
 
-            const depth = parseFloat(document.getElementById('svg-depth').value);
+            const depth = parseFloat(document.getElementById(depthInputId).value);
 
             const material = new THREE.MeshStandardMaterial({ 
                 color: 0x10b981, 
@@ -453,15 +511,20 @@
             svgData.paths.forEach((path) => {
                 const shapes = path.toShapes(true);
                 shapes.forEach((shape) => {
-                    const geometry = new THREE.ExtrudeGeometry(shape, {
-                        depth: depth,
-                        bevelEnabled: true,
-                        bevelThickness: 0.05,
-                        bevelSize: 0.05,
-                        bevelSegments: 2
-                    });
-                    const mesh = new THREE.Mesh(geometry, material);
-                    group.add(mesh);
+                    // Tentar criar a extrusão, falha mansa se houver erros de path inválido
+                    try {
+                        const geometry = new THREE.ExtrudeGeometry(shape, {
+                            depth: depth,
+                            bevelEnabled: true,
+                            bevelThickness: 0.05,
+                            bevelSize: 0.05,
+                            bevelSegments: 2
+                        });
+                        const mesh = new THREE.Mesh(geometry, material);
+                        group.add(mesh);
+                    } catch (e) {
+                        console.warn("Caminho ignorado: ", e);
+                    }
                 });
             });
 
@@ -478,7 +541,7 @@
                 child.position.z -= center.z;
             });
 
-            // Ajuste automático de escala para que logótipos muito grandes ou pequenos caibam na tela
+            // Ajuste automático de escala
             const size = box.getSize(new THREE.Vector3());
             const maxDim = Math.max(size.x, size.y, size.z);
             if(maxDim > 0) {
