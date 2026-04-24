@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Estúdio 3D Paramétrico e Extrusão</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Three.js e Addons -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
+    <!-- Adicionando o SVGLoader para ler ficheiros vetoriais -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/SVGLoader.js"></script>
+
+    <style>
+        /* Fundo quadriculado para o canvas 2D parecer uma folha de projeto */
+        #canvas2d {
+            background-color: #1e293b;
+            background-image: linear-gradient(#334155 1px, transparent 1px), linear-gradient(90deg, #334155 1px, transparent 1px);
+            background-size: 20px 20px;
+            cursor: crosshair;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white overflow-hidden flex flex-col h-screen">
+    
+    <!-- Header -->
+    <header class="bg-gray-800 p-4 border-b border-gray-700 flex justify-between items-center z-20">
+        <h1 class="text-xl font-bold flex items-center gap-2 text-emerald-400">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+            WebCAD Creator
+        </h1>
+        <button id="exportBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 px-6 rounded shadow-lg flex items-center gap-2 transition-all transform hover:scale-105">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            Exportar .STL
+        </button>
+    </header>
+
+    <div class="flex flex-1 overflow-hidden">
+        <!-- Painel Lateral de Ferramentas -->
+        <aside class="w-80 bg-gray-800 border-r border-gray-700 flex flex-col z-10 overflow-y-auto">
+            
+            <!-- Seletor de Modo -->
+            <div class="p-4 border-b border-gray-700">
+                <label class="block text-sm font-medium text-gray-400 mb-2">Modo de Criação</label>
+                <select id="modeSelect" class="w-full bg-gray-700 border border-gray-600 text-white p-2 rounded focus:ring-2 focus:ring-emerald-500 outline-none">
+                    <option value="ready">Peças Prontas</option>
+                    <option value="parametric">Medidas Paramétricas</option>
+                    <option value="draw2d">Desenho Livre 2D</option>
+                    <option value="svg">Upload de SVG (Logos/Formas)</option>
+                </select>
+            </div>
+
+            <!-- Painel 1: Peças Prontas -->
+            <div id="panel-ready" class="p-4 control-panel">
+                <label class="block text-sm font-medium text-gray-400 mb-2">Selecionar Modelo</label>
+                <select id="shapeSelect" class="w-full bg-gray-700 border border-gray-600 text-white p-2 rounded focus:ring-2 focus:ring-emerald-500 outline-none">
+                    <option value="headset">Suporte de Headset</option>
+                    <option value="clamp">Suporte Sargento (Mesa)</option>
+                    <option value="screw">Parafuso de Pressão</option>
+                    <option value="torusknot">Nó Complexo (Teste)</option>
+                </select>
+            </div>
+
+            <!-- Painel 2: Paramétrico -->
+            <div id="panel-parametric" class="p-4 control-panel hidden">
+                <p class="text-xs text-gray-400 mb-4">Crie uma placa ou bloco exato informando as medidas em centímetros.</p>
+                
+                <div class="mb-4">
+                    <label class="flex justify-between text-sm mb-1">
+                        <span>Largura (X)</span> <span id="val-x">5.0</span>
+                    </label>
+                    <input type="range" id="param-x" min="1" max="20" step="0.5" value="5" class="w-full accent-emerald-500">
+                </div>
+                
+                <div class="mb-4">
+                    <label class="flex justify-between text-sm mb-1">
+                        <span>Altura (Y)</span> <span id="val-y">5.0</span>
+                    </label>
+                    <input type="range" id="param-y" min="1" max="20" step="0.5" value="5" class="w-full accent-emerald-500">
+                </div>
+                
+                <div class="mb-4">
+                    <label class="flex justify-between text-sm mb-1">
+                        <span>Espessura (Z)</span> <span id="val-z">1.0</span>
+                    </label>
+                    <input type="range" id="param-z" min="0.1" max="10" step="0.1" value="1" class="w-full accent-emerald-500">
+                </div>
+            </div>
+
+            <!-- Painel 3: Desenho 2D -->
+            <div id="panel-draw2d" class="p-4 control-panel hidden flex-col items-center">
+                <p class="text-xs text-gray-400 mb-2 text-center">Clique no quadro para desenhar os vértices de uma peça. Tem de ter no mínimo 3 pontos.</p>
+                
+                <!-- Canvas para desenho 2D -->
+                <canvas id="canvas2d" width="240" height="240" class="border border-gray-600 rounded mb-3 shadow-inner"></canvas>
+                
+                <div class="flex gap-2 w-full mb-4">
+                    <button id="btn-clear2d" class="flex-1 bg-gray-700 hover:bg-gray-600 py-1 rounded text-sm transition">Limpar</button>
+                    <button id="btn-undo2d" class="flex-1 bg-gray-700 hover:bg-gray-600 py-1 rounded text-sm transition">Desfazer</button>
+                </div>
+                
+                <div class="w-full mb-4">
+                    <label class="flex justify-between text-sm mb-1">
+                        <span>Espessura da Extrusão</span> <span id="val-depth">2.0</span>
+                    </label>
+                    <input type="range" id="draw-depth" min="0.5" max="10" step="0.5" value="2" class="w-full accent-emerald-500">
+                </div>
+
+                <button id="btn-extrude" class="w-full bg-blue-600 hover:bg-blue-500 py-2 rounded font-bold shadow transition">
+                    Gerar Peça 3D
+                </button>
+            </div>
+            
+            <!-- Painel 4: Upload SVG -->
+            <div id="panel-svg" class="p-4 control-panel hidden flex-col items-center">
+                <p class="text-xs text-gray-400 mb-4 text-center">Faça upload de um ficheiro .SVG (logótipo ou desenho vetorial) para extrudi-lo em 3D.</p>
+                
+                <label class="w-full flex flex-col items-center px-4 py-6 bg-gray-700 text-emerald-400 rounded-lg shadow-lg tracking-wide uppercase border border-emerald-500 cursor-pointer hover:bg-emerald-600 hover:text-white transition ease-in-out duration-300 mb-4">
+                    <svg class="w-8 h-8" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+                        <path d="M16.88 9.1A4 4 0 0 1 16 17H5a5 5 0 0 1-1-9.9V7a3 3 0 0 1 4.52-2.59A4.98 4.98 0 0 1 17 8c0 .38-.04.74-.12 1.1zM11 11h3l-4-4-4 4h3v3h2v-3z" />
+                    </svg>
+                    <span class="mt-2 text-sm leading-normal font-bold">Procurar Ficheiro</span>
+                    <input type='file' id="svg-upload" accept=".svg" class="hidden" />
+                </label>
+
+                <div class="w-full mb-4">
+                    <label class="flex justify-between text-sm mb-1">
+                        <span>Espessura da Peça</span> <span id="val-svg-depth">2.0</span>
+                    </label>
+                    <input type="range" id="svg-depth" min="0.5" max="10" step="0.5" value="2" class="w-full accent-emerald-500">
+                </div>
+            </div>
+
+        </aside>
+
+        <!-- Área de Visualização 3D -->
+        <main id="canvas-container" class="flex-grow relative cursor-move bg-gradient-to-b from-gray-800 to-gray-900"></main>
+    </div>
+
+    <script>
+        // --- VARIÁVEIS GLOBAIS THREE.JS ---
+        let scene, camera, renderer, currentMesh, controls;
+
+        // --- VARIÁVEIS DO CANVAS 2D ---
+        const canvas2d = document.getElementById('canvas2d');
+        const ctx2d = canvas2d.getContext('2d');
+        let points2D = [];
+
+        // --- VARIÁVEIS DO SVG ---
+        let currentSVGText = null;
+
+        // --- INICIALIZAÇÃO ---
+        function init() {
+            initThreeJS();
+            initUI();
+            init2DCanvas();
+            
+            // Gerar a peça inicial
+            generateReadyModel('headset');
+            animate();
+        }
+
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            // Adicionar grelha para dar noção de escala
+            const gridHelper = new THREE.GridHelper(20, 20, 0x475569, 0x334155);
+            gridHelper.position.y = -2;
+            scene.add(gridHelper);
+
+            camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+            camera.position.set(0, 5, 12);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+
+            // Iluminação
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.7);
+            dirLight1.position.set(10, 20, 10);
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.4);
+            dirLight2.position.set(-10, 5, -10);
+            scene.add(dirLight2);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        // --- GESTÃO DE INTERFACE (UI) ---
+        function initUI() {
+            // Mudança de Modos
+            document.getElementById('modeSelect').addEventListener('change', (e) => {
+                document.querySelectorAll('.control-panel').forEach(p => p.classList.add('hidden'));
+                document.getElementById('panel-' + e.target.value).classList.remove('hidden');
+                
+                // Atualizar peça com base no modo selecionado
+                if(e.target.value === 'ready') generateReadyModel(document.getElementById('shapeSelect').value);
+                if(e.target.value === 'parametric') updateParametricModel();
+                if(e.target.value === 'draw2d' && points2D.length >= 3) generateFrom2D();
+                if(e.target.value === 'svg' && currentSVGText) generateFromSVG();
+            });
+
+            // Painel Ready
+            document.getElementById('shapeSelect').addEventListener('change', (e) => generateReadyModel(e.target.value));
+
+            // Painel Paramétrico
+            const updateParam = () => {
+                document.getElementById('val-x').innerText = document.getElementById('param-x').value;
+                document.getElementById('val-y').innerText = document.getElementById('param-y').value;
+                document.getElementById('val-z').innerText = document.getElementById('param-z').value;
+                updateParametricModel();
+            };
+            document.getElementById('param-x').addEventListener('input', updateParam);
+            document.getElementById('param-y').addEventListener('input', updateParam);
+            document.getElementById('param-z').addEventListener('input', updateParam);
+
+            // Painel SVG
+            document.getElementById('svg-upload').addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                
+                // Ler o ficheiro SVG como texto
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    currentSVGText = event.target.result;
+                    generateFromSVG();
+                };
+                reader.readAsText(file);
+            });
+
+            document.getElementById('svg-depth').addEventListener('input', (e) => {
+                document.getElementById('val-svg-depth').innerText = e.target.value;
+                if(currentSVGText) generateFromSVG();
+            });
+
+            // Botão Exportar
+            document.getElementById('exportBtn').addEventListener('click', exportSTL);
+        }
+
+        // --- LÓGICA DO DESENHO 2D ---
+        function init2DCanvas() {
+            canvas2d.addEventListener('mousedown', (e) => {
+                const rect = canvas2d.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                points2D.push({ x, y });
+                render2DCanvas();
+            });
+
+            document.getElementById('btn-clear2d').addEventListener('click', () => {
+                points2D = [];
+                render2DCanvas();
+            });
+
+            document.getElementById('btn-undo2d').addEventListener('click', () => {
+                points2D.pop();
+                render2DCanvas();
+            });
+
+            document.getElementById('draw-depth').addEventListener('input', (e) => {
+                document.getElementById('val-depth').innerText = e.target.value;
+            });
+
+            document.getElementById('btn-extrude').addEventListener('click', generateFrom2D);
+        }
+
+        function render2DCanvas() {
+            ctx2d.clearRect(0, 0, canvas2d.width, canvas2d.height);
+            
+            if (points2D.length === 0) return;
+
+            // Desenhar Linhas
+            ctx2d.beginPath();
+            ctx2d.moveTo(points2D[0].x, points2D[0].y);
+            for (let i = 1; i < points2D.length; i++) {
+                ctx2d.lineTo(points2D[i].x, points2D[i].y);
+            }
+            // Fechar o polígono se tiver mais de 2 pontos visualmente
+            if(points2D.length > 2) ctx2d.lineTo(points2D[0].x, points2D[0].y);
+            
+            ctx2d.strokeStyle = '#34d399'; // emerald-400
+            ctx2d.lineWidth = 2;
+            ctx2d.stroke();
+            
+            // Desenhar Pontos
+            ctx2d.fillStyle = '#f8fafc';
+            points2D.forEach(p => {
+                ctx2d.beginPath();
+                ctx2d.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                ctx2d.fill();
+            });
+        }
+
+        // --- GERADORES DE GEOMETRIA 3D ---
+        function clearCurrentMesh() {
+            if (currentMesh) {
+                scene.remove(currentMesh);
+                if (currentMesh.isGroup) {
+                    currentMesh.children.forEach(child => {
+                        child.geometry.dispose();
+                        child.material.dispose();
+                    });
+                } else {
+                    currentMesh.geometry.dispose();
+                    currentMesh.material.dispose();
+                }
+            }
+        }
+
+        function addMeshToScene(geometry, isGroup = false, meshObj = null) {
+            clearCurrentMesh();
+            
+            if (isGroup && meshObj) {
+                currentMesh = meshObj;
+            } else {
+                const material = new THREE.MeshStandardMaterial({ 
+                    color: 0x10b981, // Verde para simular filamento
+                    roughness: 0.3,
+                    metalness: 0.2,
+                    side: THREE.DoubleSide
+                });
+                currentMesh = new THREE.Mesh(geometry, material);
+            }
+            scene.add(currentMesh);
+        }
+
+        function generateReadyModel(type) {
+            let geometry;
+            let isGroup = false;
+            let meshGroup = null;
+
+            switch(type) {
+                case 'headset':
+                    const shape = new THREE.Shape();
+                    shape.moveTo(-3, 0); shape.lineTo(3, 0); shape.lineTo(3, 0.5); shape.lineTo(0.5, 0.5);
+                    shape.lineTo(0.5, 6.5); shape.lineTo(2, 6.5); shape.lineTo(2.5, 7); shape.lineTo(2.3, 7.2);
+                    shape.lineTo(1.8, 6.8); shape.lineTo(-1.8, 6.8); shape.lineTo(-2.3, 7.2); shape.lineTo(-2.5, 7);
+                    shape.lineTo(-2, 6.5); shape.lineTo(-0.5, 6.5); shape.lineTo(-0.5, 0.5); shape.lineTo(-3, 0.5); shape.lineTo(-3, 0);
+                    geometry = new THREE.ExtrudeGeometry(shape, { depth: 2, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: 0.1, bevelThickness: 0.1 });
+                    geometry.center(); geometry.scale(0.7, 0.7, 0.7);
+                    break;
+                case 'clamp':
+                    const shapeC = new THREE.Shape();
+                    shapeC.moveTo(0, 0); shapeC.lineTo(4, 0); shapeC.lineTo(4, 1.5); shapeC.lineTo(-2, 1.5);
+                    shapeC.lineTo(-6, 1.5); shapeC.lineTo(-6.5, 2.5); shapeC.lineTo(-7.5, 2.5); shapeC.lineTo(-7.5, 0);
+                    shapeC.lineTo(-2, 0); shapeC.lineTo(-2, -5.5); shapeC.lineTo(4, -5.5); shapeC.lineTo(4, -4);
+                    shapeC.lineTo(0, -4); shapeC.lineTo(0, 0);
+                    geometry = new THREE.ExtrudeGeometry(shapeC, { depth: 3, bevelEnabled: true, bevelSegments: 2, bevelSize: 0.1, bevelThickness: 0.1 });
+                    geometry.center(); geometry.scale(0.6, 0.6, 0.6);
+                    geometry.rotateX(Math.PI / 2); geometry.rotateZ(Math.PI / 4);
+                    break;
+                case 'screw':
+                    isGroup = true;
+                    meshGroup = new THREE.Group();
+                    const threadMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 });
+                    const headMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.3 });
+                    
+                    const threadMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 6, 32), threadMat);
+                    threadMesh.position.set(0, 3, 0);
+                    const headMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 1, 6), headMat);
+                    
+                    meshGroup.add(threadMesh); meshGroup.add(headMesh);
+                    meshGroup.position.y = -2;
+                    break;
+                case 'torusknot':
+                    geometry = new THREE.TorusKnotGeometry(2, 0.5, 128, 32);
+                    break;
+            }
+
+            addMeshToScene(geometry, isGroup, meshGroup);
+        }
+
+        function updateParametricModel() {
+            const x = parseFloat(document.getElementById('param-x').value);
+            const y = parseFloat(document.getElementById('param-y').value);
+            const z = parseFloat(document.getElementById('param-z').value);
+            
+            // Caixa simples. Mas num sistema real, aqui poderiam entrar fórmulas complexas
+            // para gerar caixas com tampa, roscas, suportes VESA, etc.
+            const geometry = new THREE.BoxGeometry(x, y, z);
+            addMeshToScene(geometry);
+        }
+
+        function generateFrom2D() {
+            if (points2D.length < 3) {
+                alert("Desenhe pelo menos 3 pontos no quadro 2D para criar uma forma!");
+                return;
+            }
+
+            const shape = new THREE.Shape();
+            
+            // Calcular o centro geométrico do desenho para centralizar na origem 3D
+            let cx = 0, cy = 0;
+            points2D.forEach(p => { cx += p.x; cy += p.y; });
+            cx /= points2D.length; cy /= points2D.length;
+
+            // Escala de conversão: pixels do canvas para unidades 3D
+            const scale = 0.05; 
+
+            // O eixo Y no canvas 2D cresce para baixo, no 3D cresce para cima.
+            // Por isso invertemos o Y com um sinal negativo.
+            shape.moveTo((points2D[0].x - cx) * scale, -(points2D[0].y - cy) * scale);
+            for (let i = 1; i < points2D.length; i++) {
+                shape.lineTo((points2D[i].x - cx) * scale, -(points2D[i].y - cy) * scale);
+            }
+
+            const depth = parseFloat(document.getElementById('draw-depth').value);
+            
+            const geometry = new THREE.ExtrudeGeometry(shape, { 
+                depth: depth, 
+                bevelEnabled: true,
+                bevelThickness: 0.1,
+                bevelSize: 0.1,
+                bevelSegments: 2
+            });
+            
+            // A extrusão acontece no eixo Z, vamos centralizar a profundidade também
+            geometry.translate(0, 0, -depth / 2);
+            
+            addMeshToScene(geometry);
+        }
+
+        function generateFromSVG() {
+            if (!currentSVGText) return;
+
+            const loader = new THREE.SVGLoader();
+            const svgData = loader.parse(currentSVGText);
+            const group = new THREE.Group();
+
+            const depth = parseFloat(document.getElementById('svg-depth').value);
+
+            const material = new THREE.MeshStandardMaterial({ 
+                color: 0x10b981, 
+                roughness: 0.3,
+                metalness: 0.2,
+                side: THREE.DoubleSide
+            });
+
+            // O SVGLoader transforma todos os caminhos em Shapes 2D
+            svgData.paths.forEach((path) => {
+                const shapes = path.toShapes(true);
+                shapes.forEach((shape) => {
+                    const geometry = new THREE.ExtrudeGeometry(shape, {
+                        depth: depth,
+                        bevelEnabled: true,
+                        bevelThickness: 0.05,
+                        bevelSize: 0.05,
+                        bevelSegments: 2
+                    });
+                    const mesh = new THREE.Mesh(geometry, material);
+                    group.add(mesh);
+                });
+            });
+
+            // O sistema de coordenadas SVG inverte o Y em relação ao 3D
+            group.scale.y = -1;
+
+            // Lógica para centralizar o objeto automaticamente na grelha
+            const box = new THREE.Box3().setFromObject(group);
+            const center = box.getCenter(new THREE.Vector3());
+            
+            group.children.forEach(child => {
+                child.position.x -= center.x;
+                child.position.y += center.y; // Y já está invertido acima
+                child.position.z -= center.z;
+            });
+
+            // Ajuste automático de escala para que logótipos muito grandes ou pequenos caibam na tela
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+            if(maxDim > 0) {
+                const targetSize = 10; // Unidades na grelha 3D
+                const scaleFactor = targetSize / maxDim;
+                group.scale.set(scaleFactor, -scaleFactor, scaleFactor);
+            }
+
+            // Adicionar à cena e registá-lo como malha principal para exportação
+            addMeshToScene(null, true, group);
+        }
+
+        // --- RENDERIZAÇÃO E EXPORTAÇÃO ---
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        function exportSTL() {
+            if (!currentMesh) return;
+            const exporter = new THREE.STLExporter();
+            const stlString = exporter.parse(currentMesh);
+            const blob = new Blob([stlString], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.style.display = 'none';
+            link.href = url;
+            link.download = `peca_customizada.stl`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
